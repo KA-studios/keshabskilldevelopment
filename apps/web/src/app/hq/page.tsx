@@ -8,6 +8,9 @@ import { HqOverviewTab } from "@/components/portal/hq/HqOverviewTab";
 import { HqCoursesTab, type HqCourseRow } from "@/components/portal/hq/HqCoursesTab";
 import { HqBranchesTab, type HqBranchRow } from "@/components/portal/hq/HqBranchesTab";
 import { HqAuditTab, type HqAuditRow } from "@/components/portal/hq/HqAuditTab";
+import { HqNetworkTab } from "@/components/portal/hq/HqNetworkTab";
+import { HqWorkforceTab } from "@/components/portal/hq/HqWorkforceTab";
+import { HqCredentialsTab } from "@/components/portal/hq/HqCredentialsTab";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4100";
 
@@ -23,6 +26,7 @@ const HQ_ROLE_TABS: Record<HqRole, Array<{ id: string; label: string }>> = {
   hq_admin: [
     { id: "overview", label: "Overview" },
     { id: "branches", label: "Branches & Students" },
+    { id: "network", label: "Network & Partners" },
     { id: "courses", label: "Courses & Curriculum" },
     { id: "workforce", label: "Workforce & RBAC" },
     { id: "credentials", label: "Credentials" },
@@ -168,29 +172,15 @@ export default function HqPortalPage() {
 
       {currentTab === "branches" && <HqBranchesTab branches={branches} />}
 
+      {currentTab === "network" && <HqNetworkTab apiBase={API_BASE} />}
+
       {currentTab === "courses" && (
         <HqCoursesTab courses={courses} apiBase={API_BASE} onRefresh={loadDashboard} />
       )}
 
-      {currentTab === "workforce" && (
-        <section className={styles.card}>
-          <h3>Workforce &amp; RBAC</h3>
-          <p className={styles.muted}>
-            Manage employee directory, roles, time-bound branch memberships, and
-            suspensions via <code>/api/v1/workforce/*</code>.
-          </p>
-        </section>
-      )}
+      {currentTab === "workforce" && <HqWorkforceTab apiBase={API_BASE} />}
 
-      {currentTab === "credentials" && (
-        <section className={styles.card}>
-          <h3>Credentials &amp; Certificates</h3>
-          <p className={styles.muted}>
-            Issue QR-verifiable PDF certificates via{" "}
-            <code>POST /api/v1/credentials/issue</code>.
-          </p>
-        </section>
-      )}
+      {currentTab === "credentials" && <HqCredentialsTab apiBase={API_BASE} />}
 
       {currentTab === "cms" && (
         <section className={styles.card}>

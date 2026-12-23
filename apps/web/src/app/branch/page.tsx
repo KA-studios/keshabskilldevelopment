@@ -13,6 +13,8 @@ import {
 import { BranchBatchesTab } from "@/components/portal/branch/BranchBatchesTab";
 import { BranchCoursesTab } from "@/components/portal/branch/BranchCoursesTab";
 import { BranchClassroomTab } from "@/components/portal/branch/BranchClassroomTab";
+import { BranchCrmTab } from "@/components/portal/branch/BranchCrmTab";
+import { BranchStaffTab } from "@/components/portal/branch/BranchStaffTab";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4100";
 
@@ -211,21 +213,11 @@ export default function BranchPortalPage() {
       )}
 
       {currentTab === "crm" && (
-        <section className={styles.card}>
-          <h3>Student CRM</h3>
-          <p className={styles.muted}>
-            Scoped student leads and follow-ups for this center.
-          </p>
-        </section>
+        <BranchCrmTab apiBase={API_BASE} branchId={selectedBranchId} />
       )}
 
       {currentTab === "staff" && (
-        <section className={styles.card}>
-          <h3>Branch Staff</h3>
-          <p className={styles.muted}>
-            Manage center assignments, teacher rosters, and handovers.
-          </p>
-        </section>
+        <BranchStaffTab apiBase={API_BASE} branchId={selectedBranchId} />
       )}
     </PortalShell>
   );
