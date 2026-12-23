@@ -6,6 +6,7 @@ import helmet from "helmet";
 import { z } from "zod";
 import { checkDatabase } from "./db.js";
 import { academicsRouter } from "./routes/academics.js";
+import { academicOpsRouter } from "./routes/academicOps.js";
 import { admissionsRouter } from "./routes/admissions.js";
 import { authRouter } from "./routes/auth.js";
 import { branchRouter } from "./routes/branch.js";
@@ -13,9 +14,13 @@ import { cmsRouter } from "./routes/cms.js";
 import { credentialsRouter } from "./routes/credentials.js";
 import { crmRouter } from "./routes/crm.js";
 import { hqRouter } from "./routes/hq.js";
+import { hrRouter } from "./routes/hr.js";
 import { inquiriesRouter } from "./routes/inquiries.js";
+import { intakeRouter } from "./routes/intake.js";
+import { networkRouter } from "./routes/network.js";
 import { publicRouter } from "./routes/public.js";
 import { studentRouter } from "./routes/student.js";
+import { supportRouter } from "./routes/support.js";
 import { workforceRouter } from "./routes/workforce.js";
 
 const envSchema = z.object({
@@ -49,6 +54,7 @@ const inquiryLimiter = rateLimit({
 
 app.use("/api/v1/auth", authLimiter, authRouter);
 app.use("/api/v1/inquiries", inquiryLimiter, inquiriesRouter);
+app.use("/api/v1/intake", intakeRouter);
 app.use("/api/v1/admissions", admissionsRouter);
 app.use("/api/v1/student", studentRouter);
 app.use("/api/v1/branch", branchRouter);
@@ -58,7 +64,11 @@ app.use("/api/v1/credentials", credentialsRouter);
 app.use("/api/v1/crm", crmRouter);
 app.use("/api/v1/cms", cmsRouter);
 app.use("/api/v1/workforce", workforceRouter);
+app.use("/api/v1/hr", hrRouter);
+app.use("/api/v1/support", supportRouter);
+app.use("/api/v1/network", networkRouter);
 app.use("/api/v1/academics", academicsRouter);
+app.use("/api/v1/academic-ops", academicOpsRouter);
 
 app.get("/ready", async (_req, res) => {
   const db = await checkDatabase();

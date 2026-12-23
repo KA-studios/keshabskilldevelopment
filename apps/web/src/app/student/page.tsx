@@ -14,6 +14,7 @@ import {
   type EnrollmentRow,
 } from "@/components/portal/student/StudentLearningTab";
 import { StudentRecordsTab } from "@/components/portal/student/StudentRecordsTab";
+import { StudentSupportTab } from "@/components/portal/student/StudentSupportTab";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4100";
 
@@ -255,13 +256,7 @@ export default function StudentPortalPage() {
         />
       )}
 
-      {activeTab === "help" && (
-        <StudentRecordsTab
-          title="Help & Notices"
-          emptyText="Need assistance? Contact your center counselor or visit /inquire."
-          items={[]}
-        />
-      )}
+      {activeTab === "help" && <StudentSupportTab apiBase={API_BASE} />}
     </PortalShell>
   );
 }

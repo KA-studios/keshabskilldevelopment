@@ -1,0 +1,156 @@
+name: KSDF Pre-Pilot Verification (PostgreSQL 16)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+env:
+  NODE_VERSION: "22"
+  JWT_SECRET: "ci-test-secret-key-minimum-32-characters-long"
+  DATABASE_URL: "postgres://postgres:postgres@localhost:5432/ksdf_ci"
+
+jobs:
+  pg16-migrations-and-races:
+    name: PG16 Migrations (x2) + Live-DB Concurrency & Builds
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: ksdf_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d ksdf_ci"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run migrations (Pass 1 — clean PG16)
+        run: node db/migrate.mjs
+
+      - name: Run migrations (Pass 2 — idempotency check)
+        run: node db/migrate.mjs
+
+      - name: Verify pgcrypto, 11 migration records, and zero sample data
+        run: |
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "
+            DO \$\$
+            DECLARE
+              mig_count int;
+              ext_count int;
+              acc_count int;
+              br_count int;
+              co_count int;
+            BEGIN
+              SELECT count(*) INTO mig_count FROM schema_migrations;
+              SELECT count(*) INTO ext_count FROM pg_extension WHERE extname = 'pgcrypto';
+              SELECT count(*) INTO acc_count FROM accounts;
+              SELECT count(*) INTO br_count FROM branches;
+              SELECT count(*) INTO co_count FROM courses;
+              IF mig_count <> 11 THEN RAISE EXCEPTION 'Expected 11 migrations, got %', mig_count; END IF;
+              IF ext_count <> 1 THEN RAISE EXCEPTION 'pgcrypto extension missing'; END IF;
+              IF acc_count <> 0 OR br_count <> 0 OR co_count <> 0 THEN
+                RAISE EXCEPTION 'Expected zero sample rows after migrate.mjs';
+              END IF;
+            END \$\$;
+          "
+
+      - name: Build API
+        run: npm --workspace=apps/api run build
+
+      - name: Run API unit tests + live-DB concurrency race tests (T06, T09, T10, T17, T21, seat holds)
+        run: npm --workspace=apps/api test
+
+      - name: Build Web
+        run: npm --workspace=apps/web run build
+
+      - name: Run Backup & Restore RTO/RPO drill
+        env:
+          RESTORE_DATABASE_URL: "postgres://postgres:postgres@localhost:5432/ksdf_restore"
+        run: |
+          psql "postgres://postgres:postgres@localhost:5432/postgres" -c "CREATE DATABASE ksdf_restore;"
+          bash ops/backup-restore-drill.sh
+
+  playwright-e2e:
+    name: Playwright E2E (T01–T22 Desktop & Mobile + A11y)
+    runs-on: ubuntu-latest
+    needs: pg16-migrations-and-races
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: ksdf_e2e
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d ksdf_e2e"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+    env:
+      DATABASE_URL: "postgres://postgres:postgres@localhost:5432/ksdf_e2e"
+      API_PORT: "4100"
+      CORS_ORIGIN: "http://localhost:3000"
+      NEXT_PUBLIC_API_URL: "http://localhost:4100"
+      PLAYWRIGHT_BASE_URL: "http://localhost:3000"
+      PLAYWRIGHT_API_URL: "http://localhost:4100"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Migrate & seed E2E database
+        run: node db/migrate.mjs
+
+      - name: Install Playwright & Chromium (ephemeral, no lockfile mutation)
+        run: |
+          npm install --no-save @playwright/test @axe-core/playwright
+          npx playwright install --with-deps chromium
+
+      - name: Build API and Web
+        run: |
+          npm --workspace=apps/api run build
+          npm --workspace=apps/web run build
+
+      - name: Start API & Web and run E2E + A11y suite
+        run: |
+          node apps/api/dist/index.js &
+          API_PID=$!
+          npm --workspace=apps/web run start -- -p 3000 &
+          WEB_PID=$!
+          trap "kill $API_PID $WEB_PID 2>/dev/null || true" EXIT
+          for i in $(seq 1 30); do
+            curl -sf http://localhost:4100/ready && curl -sf http://localhost:3000/ && break
+            sleep 1
+          done
+          npx playwright test --config=e2e/playwright.config.ts
+
