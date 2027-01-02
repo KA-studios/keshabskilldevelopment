@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import styles from "../portal.module.css";
+import { fetchWithPortalRefresh } from "@/lib/portalFetch";
 
 export interface PendingRegistration {
   id: string;
@@ -48,7 +49,7 @@ export function BranchAdmissionsTab({
       return;
     }
     setFeedback(null);
-    const res = await fetch(`${apiBase}/api/v1/admissions/admit`, {
+    const res = await fetchWithPortalRefresh(`${apiBase}/api/v1/admissions/admit`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       credentials: "include",

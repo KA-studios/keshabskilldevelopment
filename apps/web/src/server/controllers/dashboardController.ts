@@ -153,7 +153,11 @@ export async function getBranchDashboard(req: Request) {
     "hq_admin",
     "admin",
   ]);
-  const branchMemberships = memberships.filter((m) => branchRoleSet.has(m.role));
+  const branchMemberships = memberships.filter(
+    (m) =>
+      branchRoleSet.has(m.role) &&
+      (!user.branchId || m.branch_id === user.branchId)
+  );
   if (branchMemberships.length === 0) {
     return NextResponse.json(
       { error: "Forbidden: branch staff access required." },
@@ -161,9 +165,9 @@ export async function getBranchDashboard(req: Request) {
     );
   }
 
-  const isGlobal = branchMemberships.some((m) =>
-    ["hq_admin", "admin"].includes(m.role)
-  );
+  const isGlobal =
+    !user.branchId &&
+    branchMemberships.some((m) => ["hq_admin", "admin"].includes(m.role));
   const allowedBranchIds = branchMemberships
     .map((m) => m.branch_id)
     .filter((id): id is string => Boolean(id));

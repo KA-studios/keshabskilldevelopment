@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import styles from "../portal.module.css";
+import { fetchWithPortalRefresh } from "@/lib/portalFetch";
 import type { BatchRow } from "./BranchAdmissionsTab";
 
 interface BatchStudentRow {
@@ -42,7 +43,7 @@ export function BranchClassroomTab({
         return;
       }
       try {
-        const res = await fetch(
+        const res = await fetchWithPortalRefresh(
           `${apiBase}/api/v1/branch/batches/${encodeURIComponent(targetBatchId)}/students`,
           { credentials: "include" }
         );
@@ -89,7 +90,7 @@ export function BranchClassroomTab({
               correctionReason: statusNote.trim() || undefined,
             }));
 
-      const res = await fetch(`${apiBase}/api/v1/branch/attendance`, {
+      const res = await fetchWithPortalRefresh(`${apiBase}/api/v1/branch/attendance`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",

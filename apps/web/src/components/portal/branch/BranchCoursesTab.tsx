@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import styles from "../portal.module.css";
+import { fetchWithPortalRefresh } from "@/lib/portalFetch";
 
 interface BranchCourseRow {
   id: string;
@@ -29,7 +30,7 @@ export function BranchCoursesTab({
     setError(null);
     try {
       const qs = branchId ? `?branchId=${encodeURIComponent(branchId)}` : "";
-      const res = await fetch(`${apiBase}/api/v1/branch/courses${qs}`, {
+      const res = await fetchWithPortalRefresh(`${apiBase}/api/v1/branch/courses${qs}`, {
         credentials: "include",
       });
       if (!res.ok) {

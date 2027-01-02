@@ -2,25 +2,33 @@ import pg from "pg";
 
 const POLL_INTERVAL_MS = 5000;
 
+interface OutboxRow {
+  event_id: string;
+  kind: string;
+  enrollment: string | null;
+}
+
 async function processOutbox(pool: pg.Pool): Promise<void> {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
-    const res = await client.query<{ id: string; event_type: string; payload: unknown }>(
-      `SELECT id, event_type, payload
-       FROM outbox_events
-       WHERE processed_at IS NULL
+    const res = await client.query<OutboxRow>(
+      `SELECT event_id, kind, enrollment
+       FROM outbox
+       WHERE delivered_at IS NULL
        ORDER BY created_at ASC
        LIMIT 10
        FOR UPDATE SKIP LOCKED`
     );
 
     for (const row of res.rows) {
-      // Dispatch heavy/async handlers by event_type (e.g. credential.issue, seat_hold.expire)
-      console.log(`[worker] processing ${row.event_type} (${row.id})`);
+      // Dispatch heavy/async handlers by kind (e.g. credential.issue, seat_hold.expire)
+      console.log(`[worker] processing ${row.kind} (${row.event_id})`, {
+        enrollment: row.enrollment,
+      });
       await client.query(
-        `UPDATE outbox_events SET processed_at = now() WHERE id = $1`,
-        [row.id]
+        `UPDATE outbox SET delivered_at = now() WHERE event_id = $1`,
+        [row.event_id]
       );
     }
 
@@ -41,7 +49,7 @@ async function main(): Promise<void> {
   }
 
   const pool = new pg.Pool({ connectionString });
-  console.log("[worker] started, polling outbox_events...");
+  console.log("[worker] started, polling outbox...");
 
   const timer = setInterval(() => {
     void processOutbox(pool);

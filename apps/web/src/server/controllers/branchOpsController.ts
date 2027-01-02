@@ -94,7 +94,10 @@ async function getScopedBranchAccess(
     { bind: [user.id], type: QueryTypes.SELECT }
   );
 
-  const matching = rows.filter((r) => allowedRoles.has(r.role));
+  const scopedRows = user.branchId
+    ? rows.filter((r) => r.branch_id === user.branchId)
+    : rows;
+  const matching = scopedRows.filter((r) => allowedRoles.has(r.role));
   if (matching.length === 0) {
     return {
       ok: false,
@@ -102,9 +105,9 @@ async function getScopedBranchAccess(
     };
   }
 
-  const isGlobal = matching.some((r) =>
-    ["hq_admin", "admin"].includes(r.role)
-  );
+  const isGlobal =
+    !user.branchId &&
+    matching.some((r) => ["hq_admin", "admin"].includes(r.role));
   const branchIds = matching
     .map((r) => r.branch_id)
     .filter((id): id is string => Boolean(id));

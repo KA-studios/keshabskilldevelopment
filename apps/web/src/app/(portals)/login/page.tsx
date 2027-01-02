@@ -6,8 +6,6 @@ import { Navbar } from "@/components/layout/Navbar";
 import { Footer } from "@/components/layout/Footer";
 import styles from "./login.module.css";
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? "";
-
 interface AuthAccount {
   id?: string;
   email?: string;
@@ -32,7 +30,7 @@ export default function LoginPage() {
     setLoading(true);
 
     try {
-      const loginResponse = await fetch(`${API_BASE_URL}/api/v1/auth/login`, {
+      const loginResponse = await fetch("/api/v1/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
@@ -53,7 +51,7 @@ export default function LoginPage() {
         throw new Error(message);
       }
 
-      const meResponse = await fetch(`${API_BASE_URL}/api/v1/auth/me`, {
+      const meResponse = await fetch("/api/v1/auth/me", {
         method: "GET",
         credentials: "include",
       });
@@ -99,7 +97,7 @@ export default function LoginPage() {
 
   async function handleSignOut() {
     try {
-      await fetch(`${API_BASE_URL}/api/v1/auth/logout`, {
+      await fetch("/api/v1/auth/logout", {
         method: "POST",
         credentials: "include",
       });

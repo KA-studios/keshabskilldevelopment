@@ -23,7 +23,7 @@ VALUES
   ('33333333-3333-4333-8333-333333333303', 'retail-customer-operations', 'Retail & Customer Operations', true)
 ON CONFLICT (slug) DO NOTHING;
 
--- 3. Demo Accounts (password placeholder hash; use /api/v1/auth/register for live login)
+-- 3. Demo Accounts (run `npm run db:seed:demo-logins` for local passwords)
 INSERT INTO accounts (id, email, password_hash, status)
 VALUES
   ('44444444-4444-4444-8444-444444444401', 'student@ksdf.demo', 'demo-hash-not-for-login', 'active'),

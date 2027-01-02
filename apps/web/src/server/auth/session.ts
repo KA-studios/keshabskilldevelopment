@@ -8,6 +8,7 @@ export interface AuthUser {
   id: string;
   email: string;
   jti?: string;
+  branchId?: string | null;
 }
 
 export const PORTAL_COOKIE_NAME = "ksdf_access_token";
@@ -70,22 +71,30 @@ export async function signHqAccessToken(user: AuthUser): Promise<string> {
 export async function createPortalSession(
   accountId: string,
   jti: string,
-  ttlSeconds: number
-): Promise<void> {
+  ttlSeconds: number,
+  branchId: string | null = null
+): Promise<string> {
   const sequelize = getSequelize();
-  const refreshHash = hashToken(crypto.randomBytes(32).toString("hex"));
+  const refreshToken = crypto.randomBytes(32).toString("hex");
+  const refreshHash = hashToken(refreshToken);
   await sequelize.query(
-    `INSERT INTO auth_sessions (account_id, jti, refresh_hash, expires_at)
-     VALUES (:accountId, :jti, :refreshHash, now() + (:ttl || ' seconds')::interval)`,
+    `INSERT INTO auth_sessions (account_id, jti, refresh_hash, expires_at, branch_id)
+     VALUES (:accountId, :jti, :refreshHash, now() + (:ttl || ' seconds')::interval, :branchId)`,
     {
       replacements: {
         accountId,
         jti,
         refreshHash,
         ttl: String(ttlSeconds),
+        branchId,
       },
     }
   );
+  return refreshToken;
+}
+
+export function getPortalRefreshToken(req: Request): string | undefined {
+  return extractCookie(req.headers.get("cookie"), "ksdf_refresh_token");
 }
 
 export async function revokePortalSessionByJti(jti: string): Promise<void> {
@@ -158,8 +167,12 @@ export async function getAuthUser(req: Request): Promise<AuthUser | null> {
     const sequelize = getSequelize();
 
     // Verify account is still active and session (if tracked via jti) is not revoked
-    const rows = await sequelize.query<{ status: string; revoked_at: string | null }>(
-      `SELECT a.status, s.revoked_at
+    const rows = await sequelize.query<{
+      status: string;
+      revoked_at: string | null;
+      branch_id: string | null;
+    }>(
+      `SELECT a.status, s.revoked_at, s.branch_id
        FROM accounts a
        LEFT JOIN auth_sessions s ON s.jti = :jti AND s.account_id = a.id
        WHERE a.id = :accountId
@@ -193,7 +206,12 @@ export async function getAuthUser(req: Request): Promise<AuthUser | null> {
       if (sessRows.length === 0) return null;
     }
 
-    return { id: payload.sub, email: payload.email, jti };
+    return {
+      id: payload.sub,
+      email: payload.email,
+      jti,
+      branchId: rows[0].branch_id,
+    };
   } catch {
     return null;
   }
