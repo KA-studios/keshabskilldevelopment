@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { QueryTypes } from "sequelize";
+import { z } from "zod";
 import { ALL_HQ_ROLES, requireHqRoles } from "@/server/auth/hqGuard";
 import { getAuthUser } from "@/server/auth/session";
 import { initModels } from "@/server/db/models";
@@ -192,48 +193,65 @@ export async function getBranchDashboard(req: Request) {
         raw: true,
       });
 
-  const branchWhere = isGlobal
-    ? ""
-    : "WHERE b.branch_id = ANY(:branchIds::uuid[])";
-  const regBranchFilter = isGlobal
-    ? ""
-    : "AND r.branch_id = ANY(:branchIds::uuid[])";
+  const branchIdParam = new URL(req.url).searchParams.get("branchId");
+  let requestedBranchId: string | undefined;
+  if (branchIdParam !== null) {
+    const parsedBranchId = z.string().uuid().safeParse(branchIdParam);
+    if (!parsedBranchId.success) {
+      return NextResponse.json(
+        { error: "Provide a valid branchId." },
+        { status: 400 }
+      );
+    }
+    requestedBranchId = parsedBranchId.data;
+  }
+  const branchId = requestedBranchId ?? branches[0]?.id;
+  if (!branchId) {
+    return NextResponse.json({
+      user,
+      memberships,
+      branches,
+      batches: [],
+      pendingRegistrations: [],
+    });
+  }
+  if (!branches.some((branch) => branch.id === branchId)) {
+    return NextResponse.json(
+      { error: "Forbidden: branch access denied." },
+      { status: 403 }
+    );
+  }
 
   const [batches, pendingRegistrations] = await Promise.all([
-    sequelize
-      .query(
-        `SELECT b.id, b.branch_id, b.course_id, b.capacity, b.active, c.title AS course_title,
-                CASE WHEN b.active THEN 'active' ELSE 'inactive' END AS status
-         FROM batches b
-         LEFT JOIN courses c ON c.id = b.course_id
-         ${branchWhere}
-         ORDER BY b.created_at DESC
-         LIMIT 50`,
-        {
-          type: QueryTypes.SELECT,
-          replacements: { branchIds: allowedBranchIds },
-        }
-      )
-      .catch(() => []),
-    sequelize
-      .query(
-        `SELECT r.id, r.reference_no, r.course_id, r.status, r.remarks,
-                a.email AS student_email, a.full_name AS student_name,
-                c.title AS course_title, b.name AS branch_name, r.branch_id
-         FROM registrations r
-         LEFT JOIN accounts a ON a.id = r.account_id
-         LEFT JOIN courses c ON c.id = r.course_id
-         LEFT JOIN branches b ON b.id = r.branch_id
-         WHERE r.status IN ('submitted', 'pending', 'under_review', 'waitlisted', 'approved')
-         ${regBranchFilter}
-         ORDER BY r.created_at DESC
-         LIMIT 50`,
-        {
-          type: QueryTypes.SELECT,
-          replacements: { branchIds: allowedBranchIds },
-        }
-      )
-      .catch(() => []),
+    sequelize.query(
+      `SELECT b.id, b.branch_id, b.course_id, b.capacity, b.active, c.title AS course_title,
+              CASE WHEN b.active THEN 'active' ELSE 'inactive' END AS status
+       FROM batches b
+       LEFT JOIN courses c ON c.id = b.course_id
+       WHERE b.branch_id = :branchId
+       ORDER BY b.created_at DESC
+       LIMIT 50`,
+      {
+        type: QueryTypes.SELECT,
+        replacements: { branchId },
+      }
+    ),
+    sequelize.query(
+      `SELECT r.id, r.reference_no, r.course_id, r.status, r.remarks,
+              a.email AS student_email, a.full_name AS student_name,
+              c.title AS course_title, b.name AS branch_name, r.branch_id
+       FROM registrations r
+       LEFT JOIN accounts a ON a.id = r.account_id
+       LEFT JOIN courses c ON c.id = r.course_id
+       LEFT JOIN branches b ON b.id = r.branch_id
+       WHERE r.status = 'pending'
+         AND r.branch_id = :branchId
+       ORDER BY r.created_at DESC`,
+      {
+        type: QueryTypes.SELECT,
+        replacements: { branchId },
+      }
+    ),
   ]);
 
   return NextResponse.json({

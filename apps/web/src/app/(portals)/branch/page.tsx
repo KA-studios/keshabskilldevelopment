@@ -90,9 +90,15 @@ export default function BranchPortalPage() {
 
   const loadDashboard = useCallback(async () => {
     try {
-      const res = await fetchWithPortalRefresh("/api/v1/branch/dashboard", {
-        credentials: "include",
-      });
+      const branchQuery = selectedBranchId
+        ? `?branchId=${encodeURIComponent(selectedBranchId)}`
+        : "";
+      const res = await fetchWithPortalRefresh(
+        `/api/v1/branch/dashboard${branchQuery}`,
+        {
+          credentials: "include",
+        }
+      );
       setApiOffline(false);
       if (res.status === 401) {
         setAuthRequired(true);
@@ -136,8 +142,7 @@ export default function BranchPortalPage() {
 
   useEffect(() => {
     void loadDashboard();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [loadDashboard]);
 
   useEffect(() => {
     if (forbidden || authRequired || loading) return;
