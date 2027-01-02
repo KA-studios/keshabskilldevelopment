@@ -47,15 +47,19 @@ export async function listEmployees(req: Request) {
     attributes: ["role", "branch_id"],
     raw: true,
   });
+  const scopedMemberships =
+    !auth.isHqSession && auth.user.branchId
+      ? memberships.filter((membership) => membership.branch_id === auth.user.branchId)
+      : memberships;
 
   const isGlobal =
     auth.isHqSession &&
-    memberships.some((m) =>
+    scopedMemberships.some((m) =>
       ["hq_admin", "hq_workforce", "hq_hr", "hq_auditor", "admin"].includes(
         m.role
       )
     );
-  const scopedBranchIds = memberships
+  const scopedBranchIds = scopedMemberships
     .filter(
       (m) =>
         ["branch_admin", "branch_manager", "coordinator"].includes(m.role) &&
@@ -206,25 +210,31 @@ export async function suspendEmployee(req: Request, id: string) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  const [updated] = await Membership.update(
-    { active: false },
-    { where: { id } }
-  );
-  if (updated === 0) {
+  const sequelize = getSequelize();
+  const suspended = await sequelize.transaction(async (transaction) => {
+    const membership = await Membership.findByPk(id, { transaction });
+    if (!membership) return false;
+
+    await membership.update({ active: false }, { transaction });
+    await sequelize.query(
+      `UPDATE auth_sessions
+       SET revoked_at = now()
+       WHERE account_id = :accountId AND revoked_at IS NULL`,
+      { replacements: { accountId: membership.account_id }, transaction }
+    );
+    await sequelize.query(
+      `INSERT INTO audit_events (actor, action, target)
+       VALUES (:actor, 'workforce.suspend', :target)`,
+      { replacements: { actor: user.id, target: id }, transaction }
+    );
+    return true;
+  });
+  if (!suspended) {
     return NextResponse.json(
       { error: "Membership not found" },
       { status: 404 }
     );
   }
-
-  const sequelize = getSequelize();
-  await sequelize
-    .query(
-      `INSERT INTO audit_events (actor, action, target)
-       VALUES (:actor, 'workforce.suspend', :target)`,
-      { replacements: { actor: user.id, target: id } }
-    )
-    .catch(() => {});
 
   return NextResponse.json({ ok: true, id, membership_status: "suspended" });
 }

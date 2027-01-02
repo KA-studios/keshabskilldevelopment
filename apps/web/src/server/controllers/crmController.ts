@@ -65,6 +65,15 @@ export async function createInquiry(req: Request) {
 
   try {
     const result = await sequelize.transaction(async (t) => {
+      const identityKeys = [`phone:${cleanPhone}`];
+      if (cleanEmail) identityKeys.push(`email:${cleanEmail}`);
+      for (const identity of identityKeys.sort()) {
+        await sequelize.query(
+          `SELECT pg_advisory_xact_lock(hashtext(:identity))`,
+          { replacements: { identity }, transaction: t }
+        );
+      }
+
       const branchRows = await sequelize.query<{ id: string }>(
         `SELECT id FROM branches WHERE code = :code LIMIT 1`,
         {
@@ -78,7 +87,8 @@ export async function createInquiry(req: Request) {
       const existingContacts = await sequelize.query<{ id: string }>(
         `SELECT id FROM crm_contacts
          WHERE phone = :phone OR (:email IS NOT NULL AND lower(email) = :email)
-         LIMIT 1`,
+         LIMIT 1
+         FOR UPDATE`,
         {
           type: QueryTypes.SELECT,
           replacements: { phone: cleanPhone, email: cleanEmail },
@@ -107,34 +117,61 @@ export async function createInquiry(req: Request) {
         contactId = inserted[0].id;
       }
 
-      const leadRows = await sequelize.query<{ id: string }>(
-        `INSERT INTO crm_leads (contact, pipeline, stage, branch, source, version)
-         VALUES (:contactId, :pipeline, 'new', :branchId, :source, 1)
-         RETURNING id`,
+      const existingLeads = await sequelize.query<{ id: string }>(
+        `SELECT id
+         FROM crm_leads
+         WHERE contact = :contactId AND pipeline = :pipeline
+         ORDER BY created_at ASC
+         LIMIT 1
+         FOR UPDATE`,
         {
           type: QueryTypes.SELECT,
           replacements: {
             contactId,
             pipeline,
-            branchId,
-            source: `web:${interest}${message ? ` | ${message.slice(0, 120)}` : ""}`,
           },
           transaction: t,
         }
       );
+      const leadRows =
+        existingLeads.length > 0
+          ? existingLeads
+          : await sequelize.query<{ id: string }>(
+              `INSERT INTO crm_leads (contact, pipeline, stage, branch, source, version)
+               VALUES (:contactId, :pipeline, 'new', :branchId, :source, 1)
+               RETURNING id`,
+              {
+                type: QueryTypes.SELECT,
+                replacements: {
+                  contactId,
+                  pipeline,
+                  branchId,
+                  source: `web:${interest}${message ? ` | ${message.slice(0, 120)}` : ""}`,
+                },
+                transaction: t,
+              }
+            );
       const leadId = leadRows[0].id;
 
       if (pipeline === "partner") {
-        await sequelize
-          .query(
+        const existingApplications = await sequelize.query<{ id: string }>(
+          `SELECT id FROM franchise_applications WHERE lead = :leadId LIMIT 1`,
+          {
+            type: QueryTypes.SELECT,
+            replacements: { leadId },
+            transaction: t,
+          }
+        );
+        if (existingApplications.length === 0) {
+          await sequelize.query(
             `INSERT INTO franchise_applications (lead, location, status, version)
              VALUES (:leadId, :location, 'submitted', 1)`,
             {
               replacements: { leadId, location: district },
               transaction: t,
             }
-          )
-          .catch(() => {});
+          );
+        }
       }
 
       return { leadId, branchId };
@@ -165,10 +202,14 @@ export async function listCrmLeads(req: Request) {
     attributes: ["role", "branch_id"],
     raw: true,
   });
+  const scopedMemberships =
+    !auth.isHqSession && auth.user.branchId
+      ? memberships.filter((membership) => membership.branch_id === auth.user.branchId)
+      : memberships;
 
   const isGlobal =
     auth.isHqSession &&
-    memberships.some((m) =>
+    scopedMemberships.some((m) =>
       ["hq_admin", "hq_operations", "hq_auditor", "admin"].includes(m.role)
     );
   const branchRoles = new Set([
@@ -177,7 +218,7 @@ export async function listCrmLeads(req: Request) {
     "counselor",
     "coordinator",
   ]);
-  const scopedBranchIds = memberships
+  const scopedBranchIds = scopedMemberships
     .filter((m) => branchRoles.has(m.role) && m.branch_id)
     .map((m) => m.branch_id as string);
 
@@ -320,11 +361,15 @@ export async function transitionCrmLead(req: Request, id: string) {
     attributes: ["role", "branch_id"],
     raw: true,
   });
+  const scopedMemberships =
+    !auth.isHqSession && auth.user.branchId
+      ? memberships.filter((membership) => membership.branch_id === auth.user.branchId)
+      : memberships;
 
   const isGlobal =
     auth.isHqSession &&
-    memberships.some((m) => ["hq_admin", "admin"].includes(m.role));
-  const scopedBranchIds = memberships
+    scopedMemberships.some((m) => ["hq_admin", "admin"].includes(m.role));
+  const scopedBranchIds = scopedMemberships
     .filter(
       (m) =>
         ["branch_admin", "branch_manager", "counselor", "coordinator"].includes(

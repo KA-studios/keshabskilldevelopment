@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import styles from "../portal.module.css";
+import { fetchWithPortalRefresh } from "@/lib/portalFetch";
 
 interface LeadRow {
   id: string;
@@ -25,7 +26,7 @@ export function BranchCrmTab({
   const load = useCallback(async () => {
     try {
       const qs = branchId ? `?branch=${encodeURIComponent(branchId)}` : "";
-      const res = await fetch(`${apiBase}/api/v1/crm/leads${qs}`, {
+      const res = await fetchWithPortalRefresh(`${apiBase}/api/v1/crm/leads${qs}`, {
         credentials: "include",
       });
       if (res.ok) {
@@ -43,7 +44,7 @@ export function BranchCrmTab({
 
   async function advanceStage(lead: LeadRow, nextStage: string) {
     setMessage("");
-    const res = await fetch(`${apiBase}/api/v1/crm/leads/${lead.id}/transitions`, {
+    const res = await fetchWithPortalRefresh(`${apiBase}/api/v1/crm/leads/${lead.id}/transitions`, {
       method: "POST",
       credentials: "include",
       headers: { "Content-Type": "application/json" },

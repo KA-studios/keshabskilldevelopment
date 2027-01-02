@@ -15,6 +15,7 @@ import {
   getAuthUser,
   getHqAuthUser,
   getHqOrPortalAuthUser,
+  getPortalRefreshToken,
   hashPassword,
   hashToken,
   revokeAllAccountSessions,
@@ -53,6 +54,7 @@ const hqLoginSchema = z.object({
 });
 
 const ACCESS_TTL_SEC = 15 * 60;
+const REFRESH_TTL_SEC = 30 * 24 * 60 * 60;
 const HQ_ACCESS_TTL_SEC = 30 * 60;
 const RESET_TTL_MINUTES = 30;
 
@@ -63,6 +65,16 @@ function attachSessionCookie(res: NextResponse, accessToken: string) {
     secure: process.env.NODE_ENV === "production",
     path: "/",
     maxAge: ACCESS_TTL_SEC,
+  });
+}
+
+function attachRefreshCookie(res: NextResponse, refreshToken: string) {
+  res.cookies.set("ksdf_refresh_token", refreshToken, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/api/v1/auth/refresh",
+    maxAge: REFRESH_TTL_SEC,
   });
 }
 
@@ -165,21 +177,41 @@ export async function login(req: Request) {
   }
 
   const sequelize = getSequelize();
-  const memberships = await sequelize.query<{ role: string }>(
-    `SELECT role
+  const memberships = await sequelize.query<{
+    role: string;
+    branch_id: string | null;
+  }>(
+    `SELECT role, branch_id
      FROM memberships
      WHERE account_id = :accountId
        AND active = true
        AND (valid_from IS NULL OR valid_from <= now())
-       AND (valid_until IS NULL OR valid_until >= now())`,
+       AND (valid_until IS NULL OR valid_until >= now())
+     ORDER BY branch_id NULLS LAST, role`,
     { type: QueryTypes.SELECT, replacements: { accountId: account.id } }
   );
 
   const roles = memberships.map((m) => m.role);
+  const branchRoles = new Set([
+    "branch_admin",
+    "branch_manager",
+    "counselor",
+    "coordinator",
+    "teacher",
+    "instructor",
+  ]);
+  const branchId =
+    memberships.find((m) => branchRoles.has(m.role) && m.branch_id)
+      ?.branch_id ?? null;
   await clearAuthRateLimit(rateKey);
 
   const jti = crypto.randomUUID();
-  await createPortalSession(account.id, jti, ACCESS_TTL_SEC);
+  const refreshToken = await createPortalSession(
+    account.id,
+    jti,
+    REFRESH_TTL_SEC,
+    branchId
+  );
   const accessToken = await signAccessToken(
     { id: account.id, email: account.email },
     jti
@@ -195,6 +227,57 @@ export async function login(req: Request) {
     },
   });
   attachSessionCookie(res, accessToken);
+  attachRefreshCookie(res, refreshToken);
+  return res;
+}
+
+export async function refreshPortalSession(req: Request) {
+  const refreshToken = getPortalRefreshToken(req);
+  if (!refreshToken) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const sequelize = getSequelize();
+  const sessions = await sequelize.query<{
+    account_id: string;
+    email: string;
+    jti: string;
+    branch_id: string | null;
+  }>(
+    `SELECT s.account_id, a.email, s.jti, s.branch_id
+     FROM auth_sessions s
+     JOIN accounts a ON a.id = s.account_id
+     WHERE s.refresh_hash = :refreshHash
+       AND s.jti IS NOT NULL
+       AND s.revoked_at IS NULL
+       AND s.expires_at > now()
+       AND a.status = 'active'
+     LIMIT 1`,
+    {
+      type: QueryTypes.SELECT,
+      replacements: { refreshHash: hashToken(refreshToken) },
+    }
+  );
+  const session = sessions[0];
+  if (!session) {
+    const res = NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    res.cookies.set("ksdf_refresh_token", "", {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+      path: "/api/v1/auth/refresh",
+      maxAge: 0,
+    });
+    return res;
+  }
+
+  const accessToken = await signAccessToken(
+    { id: session.account_id, email: session.email },
+    session.jti
+  );
+  const res = NextResponse.json({ ok: true });
+  attachSessionCookie(res, accessToken);
+  attachRefreshCookie(res, refreshToken);
   return res;
 }
 
@@ -322,7 +405,7 @@ export async function logout(req: Request) {
     httpOnly: true,
     sameSite: "lax",
     secure: process.env.NODE_ENV === "production",
-    path: "/",
+    path: "/api/v1/auth/refresh",
     maxAge: 0,
   });
   return res;

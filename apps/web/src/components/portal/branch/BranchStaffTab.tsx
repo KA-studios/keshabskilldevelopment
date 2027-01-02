@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import styles from "../portal.module.css";
+import { fetchWithPortalRefresh } from "@/lib/portalFetch";
 
 interface StaffRow {
   id: string;
@@ -23,7 +24,7 @@ export function BranchStaffTab({
 
   const load = useCallback(async () => {
     try {
-      const res = await fetch(`${apiBase}/api/v1/workforce/employees`, {
+      const res = await fetchWithPortalRefresh(`${apiBase}/api/v1/workforce/employees`, {
         credentials: "include",
       });
       if (res.ok) {

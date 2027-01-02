@@ -15,8 +15,9 @@ import { BranchCoursesTab } from "@/components/portal/branch/BranchCoursesTab";
 import { BranchClassroomTab } from "@/components/portal/branch/BranchClassroomTab";
 import { BranchCrmTab } from "@/components/portal/branch/BranchCrmTab";
 import { BranchStaffTab } from "@/components/portal/branch/BranchStaffTab";
+import { fetchWithPortalRefresh } from "@/lib/portalFetch";
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "";
+const API_BASE = "";
 
 type StaffRole = "branch_admin" | "counselor" | "coordinator" | "teacher";
 
@@ -89,9 +90,15 @@ export default function BranchPortalPage() {
 
   const loadDashboard = useCallback(async () => {
     try {
-      const res = await fetch(`${API_BASE}/api/v1/branch/dashboard`, {
-        credentials: "include",
-      });
+      const branchQuery = selectedBranchId
+        ? `?branchId=${encodeURIComponent(selectedBranchId)}`
+        : "";
+      const res = await fetchWithPortalRefresh(
+        `/api/v1/branch/dashboard${branchQuery}`,
+        {
+          credentials: "include",
+        }
+      );
       setApiOffline(false);
       if (res.status === 401) {
         setAuthRequired(true);
@@ -135,12 +142,11 @@ export default function BranchPortalPage() {
 
   useEffect(() => {
     void loadDashboard();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [loadDashboard]);
 
   useEffect(() => {
     if (forbidden || authRequired || loading) return;
-    fetch(`${API_BASE}/api/v1/public/courses`)
+    fetch("/api/v1/public/courses")
       .then((r) => (r.ok ? r.json() : { courses: [] }))
       .then((d) => setCourses(d.courses ?? []))
       .catch(() => {});

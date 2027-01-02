@@ -11,6 +11,7 @@
     "build": "npm --workspaces run build",
     "db:migrate": "node --env-file=.env db/migrate.mjs",
     "db:seed": "node --env-file=.env db/seed.mjs",
-    "db:seed:superadmin": "node --env-file=.env db/seed-superadmin.mjs"
+    "db:seed:superadmin": "node --env-file=.env db/seed-superadmin.mjs",
+    "db:seed:demo-logins": "node --env-file=.env db/seed-demo-logins.mjs"
   }
 }

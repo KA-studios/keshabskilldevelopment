@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import styles from "../portal.module.css";
+import { fetchWithPortalRefresh } from "@/lib/portalFetch";
 import type { BatchRow } from "./BranchAdmissionsTab";
 
 export function BranchBatchesTab({
@@ -25,7 +26,7 @@ export function BranchBatchesTab({
     e.preventDefault();
     if (!branchId || !courseId) return;
     setFeedback(null);
-    const res = await fetch(`${apiBase}/api/v1/branch/batches`, {
+    const res = await fetchWithPortalRefresh(`${apiBase}/api/v1/branch/batches`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       credentials: "include",
